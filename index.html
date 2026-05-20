@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <title>ぷよぷよツモ検索ツール</title>
+    <style>
+        body { font-family: 'Helvetica Neue', Arial, sans-serif; margin: 20px; background: #f0f4f8; color: #333; }
+        .container { max-width: 900px; margin: 0 auto; background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0,0,0,0.05); }
+        h2 { margin-top: 0; color: #2c3e50; font-size: 24px; border-bottom: 2px solid #3498db; padding-bottom: 10px; }
+        
+        .search-box { margin-bottom: 20px; }
+        input[type="text"] { width: 100%; padding: 12px 16px; font-size: 18px; box-sizing: border-box; border: 2px solid #bdc3c7; border-radius: 6px; transition: border-color 0.2s; }
+        input[type="text"]:focus { border-color: #3498db; outline: none; }
+        
+        .result-info { margin-bottom: 15px; font-size: 15px; color: #7f8c8d; display: flex; justify-content: space-between; align-items: center; }
+        
+        /* ページネーションのスタイリング */
+        .pagination { display: flex; gap: 5px; }
+        .pagination button { padding: 6px 12px; border: 1px solid #bdc3c7; background: white; border-radius: 4px; cursor: pointer; font-size: 14px; }
+        .pagination button:hover { background: #f0f0f0; }
+        .pagination button:disabled { background: #e0e0e0; cursor: not-allowed; color: #999; }
+        .pagination .active { background: #3498db; color: white; border-color: #3498db; }
+
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; background: #fff; }
+        th, td { border: 1px solid #e2e8f0; padding: 10px 12px; text-align: left; }
+        th { background-color: #f8fafc; color: #64748b; font-weight: 600; }
+        
+        .tsumo-seq { 
+            font-family: 'Helvetica Neue', Arial, sans-serif; /* 等幅じゃなくても綺麗に見えるように変更 */
+            font-size: 16px; 
+            font-weight: bold; 
+        }
+
+        .pair { 
+            margin-right: 10px; /* ペア間の隙間を少し広く */
+            display: inline-flex; /* ペア内も横並びに */
+            gap: 2px; /* ぷよ同士の間に少しだけ隙間 */
+            vertical-align: middle;
+        }
+        
+        /* ぷよ（丸背景）のベーススタイル */
+        .puyo { 
+            display: inline-flex; /* 中の文字を真ん中に寄せるため */
+            align-items: center; /* 縦方向中央 */
+            justify-content: center; /* 横方向中央 */
+            
+            width: 24px; /* ぷよの大きさ（直径） */
+            height: 24px; 
+            border-radius: 50%; /* 完全に丸くする */
+            
+            color: white; /* 文字色は白 */
+            font-size: 14px; /* 文字を少し小さくして丸に収める */
+            text-transform: uppercase; /* 小文字を入力しても大文字（R, G）で表示 */
+            
+            /* 軽く影をつけて立体感を出す（オプション、画像風にするならお好みで） */
+            box-shadow: inset 0 -2px 0 rgba(0,0,0,0.15); 
+            text-shadow: 0 1px 1px rgba(0,0,0,0.2);
+        }
+
+        /* ぷよごとの背景色設定（画像の色を参考に調整） */
+        .puyo-r { background-color: #ef4444; border: 1px solid #dc2626; } /* 赤 */
+        .puyo-g { background-color: #22c55e; border: 1px solid #16a34a; } /* 緑 */
+        .puyo-b { background-color: #3b82f6; border: 1px solid #2563eb; } /* 青 */
+        .puyo-y { background-color: #eab308; border: 1px solid #ca8a04; } /* 黄 */
+        .puyo-p { background-color: #a855f7; border: 1px solid #9333ea; } /* 紫 */
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>ぷよぷよツモ検索ツール</h2>
+    
+    <div class="search-box">
+        <input type="text" id="search-input" placeholder="ツモパターンを入力... (例: rgby)" autofocus>
+    </div>
+    
+    <div class="result-info">
+        <div id="result-count">検索パターンを入力してください。</div>
+        <div class="pagination" id="pagination-ctrl"></div>
+    </div>
+    
+    <table>
+        <thead>
+            <tr>
+                <th style="width: 15%;">ツモ番号</th>
+                <th style="width: 85%;">ツモ配列（開幕16手 / 8ペア表示）</th>
+            </tr>
+        </thead>
+        <tbody id="result-body">
+            <tr><td colspan="2" style="text-align: center; color: #94a3b8;">ここに結果が表示されます</td></tr>
+        </tbody>
+    </table>
+</div>
+
+<script src="tsumo_challenge.js"></script>
+
+<script>
+    /*
+    // テスト用のダミーデータ（tsumo_data.jsがない時用）
+    if (typeof tsumo_list === 'undefined') {
+        window.tsumo_list = [];
+        // ダミーをいくつか生成
+        const chars = ['r','g','b','y','p'];
+        for(let i=0; i<200; i++) {
+            let s = "";
+            for(let j=0; j<256; j++) s += chars[Math.floor(Math.random()*5)];
+            tsumo_list.push(s);
+        }
+    }
+    */
+
+    const searchInput = document.getElementById('search-input');
+    const resultCount = document.getElementById('result-count');
+    const resultBody = document.getElementById('result-body');
+    const paginationCtrl = document.getElementById('pagination-ctrl');
+
+    // 1ページあたりの表示件数
+    const PAGE_SIZE = 30;
+    let currentPage = 1;
+    let filteredIndices = []; // 条件にマッチしたツモの「元のインデックス」を保持する配列
+
+    // 1文字をぷよ風のカラーHTMLに変換する関数
+    function makePuyoHtml(char) {
+        return `<span class="puyo puyo-${char}">${char}</span>`;
+    }
+
+    // 256文字のツモ列から、指定手（今回は開幕16手＝8ペア）を綺麗に整形して出力する
+    function formatTsumo(tsumoStr) {
+        let html = '';
+        // 開幕16手分を表示（32文字/16ペアにしたい場合は i < 32 に変更してください）
+        for (let i = 0; i < 32; i += 2) {
+            html += `<span class="pair">`;
+            html += makePuyoHtml(tsumoStr[i]);
+            html += makePuyoHtml(tsumoStr[i+1]);
+            html += `</span>`;
+        }
+        return html + ' ...';
+    }
+
+    // 検索処理（インデックスの抽出だけを行う）
+    function doSearch() {
+        const query = searchInput.value.toLowerCase().trim();
+        filteredIndices = [];
+        currentPage = 1;
+
+        if (query === '') {
+            resultBody.innerHTML = '<tr><td colspan="2" style="text-align: center; color: #94a3b8;">検索パターンを入力してください。</td></tr>';
+            resultCount.textContent = '該当件数: 0 件';
+            paginationCtrl.innerHTML = '';
+            return;
+        }
+
+        // 条件に合うツモのインデックス（何番目か）を一通り集める
+        for (let i = 0; i < tsumo_arr.length; i++) {
+            if (tsumo_arr[i].startsWith(query)) {
+                filteredIndices.push(i);
+            }
+        }
+
+        resultCount.textContent = `該当件数: ${filteredIndices.length} 件`;
+        renderPage();
+    }
+
+    // 現在のページの検索結果を描画する
+    function renderPage() {
+        if (filteredIndices.length === 0) {
+            resultBody.innerHTML = '<tr><td colspan="2" style="text-align: center;">該当するツモはありません。</td></tr>';
+            paginationCtrl.innerHTML = '';
+            return;
+        }
+
+        // ページネーションの計算
+        const totalPages = Math.ceil(filteredIndices.length / PAGE_SIZE);
+        if (currentPage > totalPages) currentPage = totalPages;
+
+        const startIndex = (currentPage - 1) * PAGE_SIZE;
+        const endIndex = Math.min(startIndex + PAGE_SIZE, filteredIndices.length);
+
+        // テーブルの中身を作成
+        let html = '';
+        for (let i = startIndex; i < endIndex; i++) {
+            const originalIndex = filteredIndices[i];
+            const tsumo = tsumo_arr[originalIndex];
+
+            html += `<tr>
+                <td><strong>${originalIndex + 1}</strong></td>
+                <td class="tsumo-seq">${formatTsumo(tsumo)}</td>
+            </tr>`;
+        }
+        resultBody.innerHTML = html;
+
+        // ページネーションのボタン生成
+        renderPaginationControls(totalPages);
+    }
+
+    // ページ切り替えボタンの描画
+    function renderPaginationControls(totalPages) {
+        if (totalPages <= 1) {
+            paginationCtrl.innerHTML = '';
+            return;
+        }
+
+        let html = '';
+        // 前へボタン
+        html += `<button ${currentPage === 1 ? 'disabled' : ''} onclick="changePage(${currentPage - 1})">◀</button>`;
+        
+        // 簡易的なページ表示（前後2ページずつ）
+        let start = Math.max(1, currentPage - 2);
+        let end = Math.min(totalPages, currentPage + 2);
+
+        for (let i = start; i <= end; i++) {
+            html += `<button class="${i === currentPage ? 'active' : ''}" onclick="changePage(${i})">${i}</button>`;
+        }
+
+        // 次へボタン
+        html += `<button ${currentPage === totalPages ? 'disabled' : ''} onclick="changePage(${currentPage + 1})">▶</button>`;
+        
+        paginationCtrl.innerHTML = html;
+    }
+
+    // ページ移動用グローバル関数
+    window.changePage = function(page) {
+        currentPage = page;
+        renderPage();
+    }
+
+    // リアルタイム検索のイベントバインド
+    searchInput.addEventListener('input', doSearch);
+</script>
+</body>
+</html>
